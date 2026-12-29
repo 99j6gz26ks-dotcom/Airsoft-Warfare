@@ -1,53 +1,129 @@
-// The starting screen. Replace it, or add scenes alongside it and switch with
-// this.game.start(OtherScene).
+// The start screen: the field itself turning slowly under floodlights, with
+// the match briefing and controls laid over it.
 
-import * as THREE from 'three';
 import { Scene } from '../scene.js';
-import { addText } from '../hud.js';
-import { themeColor } from '../theme.js';
+import { buildArena, createAssetCache } from '../game/arena.js';
+import { make, makeButton, isTouch } from '../ui.js';
+import { PlayScene } from './PlayScene.js';
 
 export class BootScene extends Scene {
   create() {
-    // A MeshStandardMaterial with nothing lighting it renders pure black, so
-    // every scene needs at least one light. Ambient fills the shadows, the
-    // directional gives the shape somewhere to catch.
-    this.root.add(new THREE.AmbientLight(0xffffff, 1.2));
+    this.cache = createAssetCache();
+    buildArena(this.root, this.cache);
 
-    const key = new THREE.DirectionalLight(0xffffff, 2);
-    key.position.set(3, 6, 4);
-    this.root.add(key);
+    const camera = this.game.camera;
+    camera.fov = 60;
+    camera.near = 0.08;
+    camera.far = 220;
+    camera.rotation.order = 'YXZ';
+    camera.updateProjectionMatrix();
+    this.orbit = 0;
+    this.portrait = false;
 
-    this.cube = new THREE.Mesh(
-      new THREE.BoxGeometry(2, 2, 2),
-      new THREE.MeshStandardMaterial({
-        color: themeColor('--fg'),
-        roughness: 0.35,
-        metalness: 0.1
-      })
-    );
-    this.root.add(this.cube);
+    this.onKeyDown = (event) => {
+      if (event.code === 'Space' || event.code === 'Enter') {
+        event.preventDefault();
+        if (event.repeat) return;
+        this.deploy();
+      }
+    };
+    window.addEventListener('keydown', this.onKeyDown);
 
-    this.label = addText('Ready to build.', {
-      top: 'calc(env(safe-area-inset-top) + 24px)',
-      left: '0',
-      right: '0',
-      textAlign: 'center'
+    const touch = isTouch();
+    this.overlay = make('div', 'overlay menu-overlay');
+    document.getElementById('hud').appendChild(this.overlay);
+
+    // Any tap on the briefing deploys, as well as the button itself.
+    this.onOverlayDown = (event) => {
+      if (event.target.closest('button')) return;
+      event.preventDefault();
+      this.deploy();
+    };
+    this.overlay.addEventListener('pointerdown', this.onOverlayDown);
+
+    const content = make('div', 'menu-content', this.overlay);
+    make('div', 'menu-eyebrow', content).textContent = 'Sector 07 // CQB Airsoft Field';
+    const title = make('h1', 'menu-title', content);
+    title.innerHTML = 'Airsoft<span>Warfare</span>';
+    make('p', 'menu-tag', content).textContent =
+      'Call of Duty energy, plastic BBs and a referee who counts every hit. Hold the field through three waves of rival airsoft teams.';
+
+    this.cta = makeButton({
+      text: 'Deploy to Sector 07',
+      className: 'menu-cta',
+      parent: content,
+      onPress: () => this.deploy()
     });
+    const ctaNote = make('small', '', this.cta);
+    ctaNote.textContent = touch ? 'Tap to deploy' : 'Or press Space / Enter';
+
+    const meta = make('div', 'menu-meta', content);
+    meta.innerHTML = '<b>3 waves</b> &nbsp;·&nbsp; <b>15 rivals</b> &nbsp;·&nbsp; <b>no live ammo</b>';
+
+    const card = make('div', 'controls-card', content);
+    make('div', 'controls-title', card).textContent = 'Field Manual';
+
+    const rows = touch
+      ? [
+          ['Left pad', 'Move — push fully to sprint'],
+          ['Drag scene', 'Aim — drag anywhere on the field'],
+          ['Fire button', 'Shoot BBs — hold for full auto'],
+          ['Focus button', 'Aim down sights — tighter spread'],
+          ['Reload button', 'Change the current magazine'],
+          ['Swap button', 'Switch between carbine and pistol'],
+          ['Pause button', 'Pause the match']
+        ]
+      : [
+          ['W A S D', 'Move'],
+          ['Mouse', 'Aim — click to lock, or drag'],
+          ['Left click / Space', 'Shoot — hold for the carbine, tap for the pistol'],
+          ['Right click / F', 'Aim down sights'],
+          ['1 / 2', 'Switch between carbine and pistol'],
+          ['Shift', 'Sprint'],
+          ['R', 'Reload'],
+          ['Esc / P', 'Pause']
+        ];
+
+    const grid = make('div', 'controls-grid', card);
+    for (const [key, action] of rows) {
+      const row = make('div', 'control-row', grid);
+      make('span', 'key', row).textContent = key;
+      make('span', '', row).textContent = action;
+    }
+
+    make('div', 'menu-footer', content).textContent = touch
+      ? 'Tap anywhere to deploy'
+      : 'Click anywhere or press Space / Enter to deploy';
+  }
+
+  deploy() {
+    if (this.deploying) return;
+    this.deploying = true;
+    this.game.start(PlayScene);
   }
 
   update(dt) {
-    // Multiplied by dt, never by a per-frame constant: the same code has to
-    // turn at the same speed on a 60Hz and a 120Hz screen.
-    this.cube.rotation.y += dt * 0.8;
-    this.cube.rotation.x += dt * 0.3;
+    this.orbit += dt * 0.1;
+    const camera = this.game.camera;
+    const radius = this.portrait ? 17.5 : 13.5;
+    camera.position.set(
+      Math.sin(this.orbit) * radius,
+      5.4 + Math.sin(this.orbit * 1.7) * 0.5,
+      Math.cos(this.orbit) * radius
+    );
+    camera.lookAt(0, 1.2, 0);
   }
 
   resize(width, height) {
-    // Pull the camera back on a narrow panel so the subject still fits.
-    this.game.camera.position.z = width < height ? 8 : 6;
+    this.portrait = width < height;
+    const camera = this.game.camera;
+    camera.fov = this.portrait ? 68 : 60;
+    camera.updateProjectionMatrix();
   }
 
   dispose() {
-    this.label.remove();
+    window.removeEventListener('keydown', this.onKeyDown);
+    this.overlay?.remove();
+    this.overlay = null;
   }
 }
